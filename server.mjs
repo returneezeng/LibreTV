@@ -176,6 +176,19 @@ app.get('/proxy/:encodedUrl', async (req, res) => {
     const maxRetries = config.maxRetries;
     let retries = 0;
     
+    // 豆瓣图片CDN校验Referer：缺少Referer返回418，非豆瓣域名返回403
+    const getUpstreamReferer = (url) => {
+      try {
+        const parsed = new URL(url);
+        if (/(^|\.)doubanio\.com$/i.test(parsed.hostname) || /(^|\.)douban\.com$/i.test(parsed.hostname)) {
+          return 'https://movie.douban.com/';
+        }
+        return `${parsed.origin}/`;
+      } catch {
+        return undefined;
+      }
+    };
+
     const makeRequest = async () => {
       try {
         return await axios({
@@ -184,7 +197,9 @@ app.get('/proxy/:encodedUrl', async (req, res) => {
           responseType: 'stream',
           timeout: config.timeout,
           headers: {
-            'User-Agent': config.userAgent
+            'User-Agent': config.userAgent,
+            'Accept': '*/*',
+            'Referer': getUpstreamReferer(targetUrl)
           }
         });
       } catch (error) {

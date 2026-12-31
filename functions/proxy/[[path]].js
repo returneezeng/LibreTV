@@ -246,6 +246,19 @@ export async function onRequest(context) {
         return `/proxy/${encodeURIComponent(targetUrl)}`;
     }
 
+    function getUpstreamReferer(targetUrl, requestReferer) {
+        try {
+            const parsed = new URL(targetUrl);
+            // 豆瓣图片CDN校验Referer：缺少Referer返回418，非豆瓣域名返回403
+            if (/(^|\.)doubanio\.com$/i.test(parsed.hostname) || /(^|\.)douban\.com$/i.test(parsed.hostname)) {
+                return 'https://movie.douban.com/';
+            }
+            return requestReferer || `${parsed.origin}/`;
+        } catch (e) {
+            return requestReferer;
+        }
+    }
+
     // 获取远程内容及其类型
     async function fetchContentWithType(targetUrl) {
         const headers = new Headers({
@@ -254,7 +267,7 @@ export async function onRequest(context) {
             // 尝试传递一些原始请求的头信息
             'Accept-Language': request.headers.get('Accept-Language') || 'zh-CN,zh;q=0.9,en;q=0.8',
             // 尝试设置 Referer 为目标网站的域名，或者传递原始 Referer
-            'Referer': request.headers.get('Referer') || new URL(targetUrl).origin
+            'Referer': getUpstreamReferer(targetUrl, request.headers.get('Referer'))
         });
 
         try {

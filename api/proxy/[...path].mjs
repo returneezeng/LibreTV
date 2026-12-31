@@ -136,6 +136,19 @@ function getRandomUserAgent() {
     return USER_AGENTS[Math.floor(Math.random() * USER_AGENTS.length)];
 }
 
+function getUpstreamReferer(targetUrl, requestReferer) {
+    try {
+        const parsed = new URL(targetUrl);
+        // 豆瓣图片CDN校验Referer：缺少Referer返回418，非豆瓣域名返回403
+        if (/(^|\.)doubanio\.com$/i.test(parsed.hostname) || /(^|\.)douban\.com$/i.test(parsed.hostname)) {
+            return 'https://movie.douban.com/';
+        }
+        return requestReferer || `${parsed.origin}/`;
+    } catch (e) {
+        return requestReferer;
+    }
+}
+
 async function fetchContentWithType(targetUrl, requestHeaders) {
     // 准备请求头
     const headers = {
@@ -143,7 +156,7 @@ async function fetchContentWithType(targetUrl, requestHeaders) {
         'Accept': requestHeaders['accept'] || '*/*', // 传递原始 Accept 头（如果有）
         'Accept-Language': requestHeaders['accept-language'] || 'zh-CN,zh;q=0.9,en;q=0.8',
         // 尝试设置一个合理的 Referer
-        'Referer': requestHeaders['referer'] || new URL(targetUrl).origin,
+        'Referer': getUpstreamReferer(targetUrl, requestHeaders['referer']),
     };
     // 清理空值的头
     Object.keys(headers).forEach(key => headers[key] === undefined || headers[key] === null || headers[key] === '' ? delete headers[key] : {});
