@@ -153,8 +153,11 @@ async function fetchContentWithType(targetUrl, requestHeaders) {
             const err = new Error(`HTTP error ${response.status}: ${response.statusText}. URL: ${targetUrl}. Body: ${errorBody.substring(0, 200)}`);
             err.status = response.status; throw err;
         }
-        const content = await response.text();
         const contentType = response.headers.get('content-type') || '';
+        const isTextContent = !contentType || /^(text\/|application\/(json|xml|javascript|x-javascript|vnd\.apple\.mpegurl|x-mpegurl|mpegurl)|audio\/mpegurl)/i.test(contentType);
+        const content = isTextContent
+            ? await response.text()
+            : Buffer.from(await response.arrayBuffer());
         logDebug(`Fetch success: ${targetUrl}, Content-Type: ${contentType}, Length: ${content.length}`);
         return { content, contentType, responseHeaders: response.headers };
     } catch (error) {
@@ -320,11 +323,12 @@ export const handler = async (event, context) => {
              });
             netlifyHeaders['Cache-Control'] = `public, max-age=${CACHE_TTL}`; // Set our cache policy
 
+            const isBinary = typeof content !== 'string';
             return {
                 statusCode: 200,
                 headers: netlifyHeaders,
-                body: content, // Body as string
-                // isBase64Encoded: false, // Set true only if returning binary data as base64
+                body: isBinary ? content.toString('base64') : content,
+                isBase64Encoded: isBinary,
             };
         }
 

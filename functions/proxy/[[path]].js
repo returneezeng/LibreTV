@@ -282,9 +282,12 @@ export async function onRequest(context) {
                  throw new Error(`HTTP error ${response.status}: ${response.statusText}. URL: ${targetUrl}. Body: ${errorBody.substring(0, 150)}`);
             }
 
-            // 读取响应内容为文本
-            const content = await response.text();
+            // 读取响应内容：文本按字符串处理，图片/视频等二进制保持原始字节
             const contentType = response.headers.get('Content-Type') || '';
+            const isTextContent = !contentType || /^(text\/|application\/(json|xml|javascript|x-javascript|vnd\.apple\.mpegurl|x-mpegurl|mpegurl)|audio\/mpegurl)/i.test(contentType);
+            const content = isTextContent
+                ? await response.text()
+                : new Uint8Array(await response.arrayBuffer());
             logDebug(`请求成功: ${targetUrl}, Content-Type: ${contentType}, 内容长度: ${content.length}`);
             return { content, contentType, responseHeaders: response.headers }; // 同时返回原始响应头
 
@@ -533,14 +536,20 @@ export async function onRequest(context) {
                     let headers = {};
                     try { headers = JSON.parse(cachedData.headers); } catch(e){} // 解析头部
                     const contentType = headers['content-type'] || headers['Content-Type'] || '';
+                    const isTextCached = !contentType || /^(text\/|application\/(json|xml|javascript|x-javascript|vnd\.apple\.mpegurl|x-mpegurl|mpegurl)|audio\/mpegurl)/i.test(contentType);
 
-                    if (isM3u8Content(content, contentType)) {
-                        logDebug(`缓存内容是 M3U8，重新处理: ${targetUrl}`);
-                        const processedM3u8 = await processM3u8Content(targetUrl, content, 0, env);
-                        return createM3u8Response(processedM3u8);
+                    // 旧版本可能将二进制内容以文本形式缓存导致损坏，二进制内容不使用 KV 缓存
+                    if (isTextCached) {
+                        if (isM3u8Content(content, contentType)) {
+                            logDebug(`缓存内容是 M3U8，重新处理: ${targetUrl}`);
+                            const processedM3u8 = await processM3u8Content(targetUrl, content, 0, env);
+                            return createM3u8Response(processedM3u8);
+                        } else {
+                            logDebug(`从缓存返回非 M3U8 内容: ${targetUrl}`);
+                            return createResponse(content, 200, new Headers(headers));
+                        }
                     } else {
-                        logDebug(`从缓存返回非 M3U8 内容: ${targetUrl}`);
-                        return createResponse(content, 200, new Headers(headers));
+                        logDebug(`缓存内容为二进制，忽略缓存重新获取: ${targetUrl}`);
                     }
                 } else {
                      logDebug(`[缓存未命中] 原始内容: ${targetUrl}`);
@@ -555,7 +564,7 @@ export async function onRequest(context) {
         const { content, contentType, responseHeaders } = await fetchContentWithType(targetUrl);
 
         // --- 写入缓存 (KV) ---
-        if (kvNamespace) {
+        if (kvNamespace && typeof content === 'string') {
              try {
                  const headersToCache = {};
                  responseHeaders.forEach((value, key) => { headersToCache[key.toLowerCase()] = value; });

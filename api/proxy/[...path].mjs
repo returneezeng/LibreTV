@@ -177,9 +177,12 @@ async function fetchContentWithType(targetUrl, requestHeaders) {
             throw err; // 抛出错误
         }
 
-        // 读取响应内容
-        const content = await response.text();
+        // 读取响应内容：文本按字符串处理，图片/视频等二进制保持原始字节
         const contentType = response.headers.get('content-type') || '';
+        const isTextContent = !contentType || /^(text\/|application\/(json|xml|javascript|x-javascript|vnd\.apple\.mpegurl|x-mpegurl|mpegurl)|audio\/mpegurl)/i.test(contentType);
+        const content = isTextContent
+            ? await response.text()
+            : Buffer.from(await response.arrayBuffer());
         logDebug(`请求成功: ${targetUrl}, Content-Type: ${contentType}, 内容长度: ${content.length}`);
         // 返回结果
         return { content, contentType, responseHeaders: response.headers };
